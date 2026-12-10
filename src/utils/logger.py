@@ -7,14 +7,6 @@ DEFAULT_LEVEL = logging.INFO
 
 
 def setup_logging(level=DEFAULT_LEVEL):
-    """
-    Cấu hình logging cho entry point (script / CLI / web app).
-
-    Gọi một lần ở đầu mỗi entry point. Các module thư viện chỉ cần
-    `logger = logging.getLogger(__name__)` và KHÔNG tự gắn handler.
-
-    Dùng `force=True` để ghi đè cấu hình cũ (ví dụ khi chạy lại trong notebook).
-    """
     logging.basicConfig(
         level=level,
         format=LOG_FORMAT,

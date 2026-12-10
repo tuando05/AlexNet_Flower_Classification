@@ -1,3 +1,4 @@
+import asyncio
 import io
 import logging
 import os
@@ -5,12 +6,12 @@ import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-# Ensure root directory is in python path
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
@@ -25,7 +26,6 @@ setup_logging()
 
 logger = logging.getLogger('app.main')
 
-# --- Đường dẫn tài nguyên ---
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), "templates")
 
@@ -35,22 +35,15 @@ os.makedirs(config.SAMPLE_DIR, exist_ok=True)
 
 MAX_UPLOAD_BYTES = config.MAX_UPLOAD_SIZE_MB * 1024 * 1024
 
-# Predictor toàn cục, được khởi tạo trong lifespan
 predictor = None
 
 
 def create_predictor():
-    """
-    Tạo FlowerPredictor.
-
-    Tách riêng thành hàm để test có thể mock, tránh phải load checkpoint ~240MB.
-    """
     return FlowerPredictor(model_path=config.MODEL_PATH, device=config.DEVICE)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Khởi tạo model khi server start, giải phóng khi tắt (thay cho on_event)."""
+async def lifespan(_app: FastAPI):
     global predictor
 
     logger.info("Đang khởi tạo FlowerPredictor...")
@@ -84,19 +77,33 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+if config.CORS_ALLOW_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=config.CORS_ALLOW_ORIGINS,
+        allow_methods=["GET", "POST"],
+        allow_headers=["*"],
+    )
+
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.mount("/samples", StaticFiles(directory=config.SAMPLE_DIR), name="samples")
 
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 
+FAVICON_PATH = os.path.join(STATIC_DIR, "favicon.ico")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    return FileResponse(FAVICON_PATH)
+
+
+@app.get("/index.html", include_in_schema=False)
+async def index_html_redirect():
+    return RedirectResponse(url="/")
+
 
 def get_sample_images():
-    """
-    Danh sách ảnh mẫu thật có sẵn trong `config.SAMPLE_DIR`.
-
-    Ảnh được tạo bằng `python scripts/make_sample_images.py`.
-    Trả về list rỗng nếu chưa có -> UI sẽ tự ẩn phần ảnh mẫu.
-    """
     samples = []
     for cls in config.TARGET_CLASSES:
         for ext in ('.jpg', '.jpeg', '.png'):
@@ -113,12 +120,6 @@ def get_sample_images():
 
 
 def _open_uploaded_image(contents):
-    """
-    Chuyển bytes upload thành ảnh RGB.
-
-    - Sửa hướng ảnh theo EXIF (ảnh chụp từ điện thoại thường bị xoay).
-    - Báo lỗi 400 rõ ràng nếu file không phải ảnh hoặc bị hỏng.
-    """
     try:
         image = Image.open(io.BytesIO(contents))
         image = ImageOps.exif_transpose(image) or image
@@ -134,9 +135,6 @@ def _open_uploaded_image(contents):
 
 @app.get("/", response_class=HTMLResponse)
 async def read_root(request: Request):
-    """
-    Renders the main modern web UI dashboard.
-    """
     context = {
         "classes": config.TARGET_CLASSES,
         "classes_vi": config.CLASS_NAMES_VI,
@@ -149,9 +147,6 @@ async def read_root(request: Request):
 
 @app.get("/api/health")
 async def health_check():
-    """
-    Health check endpoint returning model status, model metadata and configuration.
-    """
     metadata = dict(predictor.metadata) if predictor is not None else {}
 
     return {
@@ -176,6 +171,7 @@ async def health_check():
             "learning_rate": metadata.get('learning_rate'),
         } if metadata else None,
         "samples_available": [s['key'] for s in get_sample_images()],
+        "confidence_threshold": config.CONFIDENCE_THRESHOLD,
         "max_upload_mb": config.MAX_UPLOAD_SIZE_MB,
         "allowed_extensions": list(config.ALLOWED_UPLOAD_EXTENSIONS),
     }
@@ -183,11 +179,6 @@ async def health_check():
 
 @app.get("/api/samples")
 async def list_samples():
-    """
-    Liệt kê ảnh mẫu thật có sẵn (thay cho ảnh vẽ bằng canvas trước đây).
-
-    Trả về danh sách rỗng nếu chưa chạy `python scripts/make_sample_images.py`.
-    """
     samples = get_sample_images()
     return {
         "success": True,
@@ -196,13 +187,27 @@ async def list_samples():
     }
 
 
+async def _read_upload_with_limit(
+    file: UploadFile,
+    max_bytes: int,
+    chunk_size: int = config.UPLOAD_CHUNK_SIZE,
+) -> bytes:
+    buffer = bytearray()
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        buffer.extend(chunk)
+        if len(buffer) > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Ảnh vượt quá giới hạn {config.MAX_UPLOAD_SIZE_MB}MB.",
+            )
+    return bytes(buffer)
+
+
 @app.post("/api/predict")
 async def predict_file(file: UploadFile = File(...)):
-    """
-    Predict flower class from an uploaded image file.
-
-    Trả về 400/413 nếu file không hợp lệ, 503 nếu model chưa sẵn sàng.
-    """
     if predictor is None:
         raise HTTPException(
             status_code=503,
@@ -227,27 +232,18 @@ async def predict_file(file: UploadFile = File(...)):
             ),
         )
 
-    contents = await file.read()
+    contents = await _read_upload_with_limit(file, MAX_UPLOAD_BYTES)
 
     if not contents:
         raise HTTPException(status_code=400, detail="File rỗng, không có dữ liệu ảnh.")
 
-    if len(contents) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=(
-                f"Ảnh vượt quá giới hạn {config.MAX_UPLOAD_SIZE_MB}MB "
-                f"(kích thước thực tế: {len(contents) / (1024 * 1024):.1f}MB)."
-            ),
-        )
-
-    image = _open_uploaded_image(contents)
+    image = await asyncio.to_thread(_open_uploaded_image, contents)
 
     if not predictor.is_trained:
         logger.warning("Dự đoán '%s' bằng model CHƯA huấn luyện.", filename)
 
     try:
-        prediction_result = predictor.predict_image(image)
+        prediction_result = await asyncio.to_thread(predictor.predict_image, image)
     except Exception as e:
         logger.exception("Lỗi khi dự đoán ảnh '%s'", filename)
         raise HTTPException(status_code=500, detail=f"Lỗi khi dự đoán ảnh: {e}")

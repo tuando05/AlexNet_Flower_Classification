@@ -2,7 +2,6 @@ import logging
 import os
 import sys
 
-# Ensure root directory is in python path
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
@@ -19,18 +18,23 @@ logger = logging.getLogger('src.pipelines.predictor')
 
 
 class FlowerPredictor:
-    """
-    Inference helper class for flower image classification.
+    def __init__(
+        self,
+        model_path=config.MODEL_PATH,
+        device=config.DEVICE,
+        confidence_threshold=config.CONFIDENCE_THRESHOLD,
+        temperature=config.TEMPERATURE,
+    ):
+        if not (0.0 <= confidence_threshold <= 1.0):
+            raise ValueError("confidence_threshold phải nằm trong đoạn [0.0, 1.0].")
+        if temperature <= 0:
+            raise ValueError("temperature phải lớn hơn 0.")
 
-    Kiến trúc và thứ tự lớp luôn được đọc từ chính checkpoint, nên có thể
-    load đồng thời các checkpoint train bằng cấu hình khác nhau
-    (scratch / pre-trained) mà không cần sửa `config`.
-    """
-
-    def __init__(self, model_path=config.MODEL_PATH, device=config.DEVICE):
         self.device = device
         self.model_path = model_path
         self.class_names_vi = config.CLASS_NAMES_VI
+        self.confidence_threshold = float(confidence_threshold)
+        self.temperature = float(temperature)
         self.metadata = {}
         self.is_trained = os.path.exists(model_path)
 
@@ -58,9 +62,6 @@ class FlowerPredictor:
             )
 
     def predict_image(self, image_input):
-        """
-        Accepts PIL Image object or file path, and returns top prediction & confidence scores.
-        """
         if isinstance(image_input, str):
             image = Image.open(image_input).convert('RGB')
         elif isinstance(image_input, Image.Image):
@@ -72,21 +73,22 @@ class FlowerPredictor:
 
         with torch.no_grad():
             outputs = self.model(img_tensor)
-            probabilities = F.softmax(outputs, dim=1)[0]
-            top_prob, top_catid = torch.topk(probabilities, 1)
+            probabilities = F.softmax(outputs / self.temperature, dim=1)[0]
 
-        predicted_class = self.class_names[top_catid.item()]
+        top_catid = int(probabilities.argmax().item())
+        predicted_class = self.class_names[top_catid]
         predicted_class_vi = self.class_names_vi.get(predicted_class, predicted_class)
-        confidence = float(top_prob.item())
+        confidence = float(probabilities[top_catid].item())
+        is_uncertain = confidence < self.confidence_threshold
 
         all_probabilities = {
-            self.class_names[i]: {
-                'name_en': self.class_names[i],
-                'name_vi': self.class_names_vi.get(self.class_names[i], self.class_names[i]),
-                'probability': round(float(probabilities[i].item()), 4),
-                'percentage': round(float(probabilities[i].item()) * 100, 2)
+            cls: {
+                'name_en': cls,
+                'name_vi': self.class_names_vi.get(cls, cls),
+                'probability': round(prob, 4),
+                'percentage': round(prob * 100, 2),
             }
-            for i in range(len(self.class_names))
+            for cls, prob in zip(self.class_names, probabilities.tolist())
         }
 
         return {
@@ -94,8 +96,10 @@ class FlowerPredictor:
             'prediction_vi': predicted_class_vi,
             'confidence': confidence,
             'confidence_percentage': round(confidence * 100, 2),
+            'is_uncertain': is_uncertain,
+            'confidence_threshold': self.confidence_threshold,
             'model_trained': self.is_trained,
-            'probabilities': all_probabilities
+            'probabilities': all_probabilities,
         }
 
 
@@ -112,9 +116,6 @@ if __name__ == '__main__':
 
     predictor = FlowerPredictor()
 
-    # Ưu tiên chạy thử trên ảnh hoa thật trong samples/ (tạo bằng
-    # `python scripts/make_sample_images.py`). Nếu chưa có thì dùng ảnh ngẫu
-    # nhiên — kết quả khi đó chỉ để kiểm tra luồng code, không có ý nghĩa.
     sample_paths = sorted(glob.glob(os.path.join(config.SAMPLE_DIR, '*.jpg')))
 
     if sample_paths:

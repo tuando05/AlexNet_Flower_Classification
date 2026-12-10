@@ -1,5 +1,3 @@
-"""Kiểm thử việc load checkpoint (tương thích cũ/mới, thứ tự lớp, weights_only)."""
-
 import torch
 import pytest
 
@@ -34,12 +32,6 @@ def test_load_checkpoint_data_new_format(tmp_path):
 
 
 def test_load_checkpoint_data_excludes_optimizer_state(tmp_path):
-    """
-    `optimizer_state_dict` không được lọt vào metadata.
-
-    Trạng thái Adam nặng gấp ~3 lần trọng số model; giữ nó trong metadata nghĩa
-    là giữ hàng trăm MB tensor trong RAM suốt vòng đời của app web.
-    """
     model = TinyModel(3)
     path = _save(tmp_path, 'optimizer.pth', {
         'model_state_dict': model.state_dict(),
@@ -54,7 +46,6 @@ def test_load_checkpoint_data_excludes_optimizer_state(tmp_path):
 
 
 def test_load_checkpoint_data_legacy_format(tmp_path):
-    """Checkpoint cũ chỉ chứa state_dict thuần vẫn phải load được."""
     path = _save(tmp_path, 'legacy.pth', TinyModel(3).state_dict())
 
     state_dict, metadata = load_checkpoint_data(path, device='cpu')
@@ -64,7 +55,6 @@ def test_load_checkpoint_data_legacy_format(tmp_path):
 
 
 def test_load_checkpoint_data_passes_weights_only_false(tmp_path, monkeypatch):
-    """Đảm bảo không vỡ khi torch >= 2.6 đổi mặc định weights_only sang True."""
     captured = {}
     original_load = torch.load
 
@@ -115,12 +105,6 @@ def test_load_trained_model_falls_back_to_config_classes(tmp_path, fake_model_bu
 def test_load_trained_model_honours_use_pretrained_from_checkpoint(
     tmp_path, fake_model_builder, monkeypatch, checkpoint_value, expected
 ):
-    """
-    Kiến trúc phải lấy từ checkpoint, không lấy từ config.
-
-    Đây là lỗi đã sửa: đổi config.USE_PRETRAINED sau khi train sẽ khiến
-    state_dict không khớp kiến trúc.
-    """
     monkeypatch.setattr(config, 'USE_PRETRAINED', not checkpoint_value)
     path = _save(tmp_path, 'ckpt.pth', {
         'model_state_dict': TinyModel(3).state_dict(),

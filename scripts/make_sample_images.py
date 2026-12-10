@@ -1,23 +1,9 @@
-#!/usr/bin/env python
-# -*- coding: utf-8 -*-
-
-"""
-Tạo 3 ảnh mẫu thật cho web app: samples/{daisy,lily,rose}.jpg
-
-Ảnh được lấy từ tập TEST của `flower_data_3classes/` (mỗi lớp 1 ảnh), thu nhỏ
-về tối đa 640px và lưu JPEG để dung lượng repo nhỏ.
-
-Trước đây UI vẽ "ảnh mẫu" bằng canvas (gradient + emoji) nên kết quả dự đoán
-hoàn toàn vô nghĩa; script này thay bằng ảnh hoa thật.
-
-Cách dùng:
-    python scripts/make_sample_images.py              # tạo nếu chưa có
-    python scripts/make_sample_images.py --force      # ghi đè
-"""
-
 import argparse
+import logging
 import os
 import sys
+
+from PIL import Image
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE_DIR not in sys.path:
@@ -31,10 +17,6 @@ from src.utils.logger import setup_logging
 setup_console()
 setup_logging()
 
-import logging
-
-from PIL import Image
-
 logger = logging.getLogger('scripts.make_sample_images')
 
 MAX_SIDE = 640
@@ -43,12 +25,6 @@ SOURCE_SPLIT = 'test'
 
 
 def make_sample_images(force=False):
-    """
-    Tạo ảnh mẫu cho từng lớp trong `config.TARGET_CLASSES`.
-
-    Returns:
-        list[str]: Đường dẫn các file đã tạo (hoặc đã có sẵn).
-    """
     os.makedirs(config.SAMPLE_DIR, exist_ok=True)
     created = []
 
@@ -69,8 +45,7 @@ def make_sample_images(force=False):
             continue
 
         src_path = os.path.join(src_dir, images[0])
-        image = Image.open(src_path)
-        image = image.convert('RGB')
+        image = Image.open(src_path).convert('RGB')
         image.thumbnail((MAX_SIDE, MAX_SIDE))
         image.save(dst_path, 'JPEG', quality=JPEG_QUALITY, optimize=True)
 

@@ -2,12 +2,10 @@ import torch
 import torch.nn as nn
 import torchvision.models as models
 
+
 class AlexNetFromScratch(nn.Module):
-    """
-    AlexNet architecture built from scratch for flower classification.
-    """
     def __init__(self, num_classes=3):
-        super(AlexNetFromScratch, self).__init__()
+        super().__init__()
         self.features = nn.Sequential(
             nn.Conv2d(3, 64, kernel_size=11, stride=4, padding=2),
             nn.ReLU(inplace=True),
@@ -38,15 +36,10 @@ class AlexNetFromScratch(nn.Module):
         x = self.features(x)
         x = self.avgpool(x)
         x = torch.flatten(x, 1)
-        x = self.classifier(x)
-        return x
+        return self.classifier(x)
 
 
 def get_alexnet_pretrained(num_classes=3):
-    """
-    Load AlexNet pretrained on ImageNet and replace final classifier layer.
-    """
-    weights = models.AlexNet_Weights.DEFAULT
-    model = models.alexnet(weights=weights)
+    model = models.alexnet(weights=models.AlexNet_Weights.DEFAULT)
     model.classifier[6] = nn.Linear(4096, num_classes)
     return model

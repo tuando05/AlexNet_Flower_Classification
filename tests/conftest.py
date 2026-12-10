@@ -1,11 +1,3 @@
-"""
-Cấu hình chung cho pytest.
-
-- Đưa thư mục gốc dự án vào `sys.path`.
-- Cung cấp fixture dùng chung cho nhiều file test (tránh định nghĩa lặp ở
-  `test_checkpoint.py` và `test_predictor.py`).
-"""
-
 import os
 import sys
 
@@ -22,17 +14,6 @@ from tests._helpers import TinyModel
 
 @pytest.fixture
 def fake_model_builder(monkeypatch):
-    """
-    Thay `build_model` bằng `TinyModel` để test không phải dựng AlexNet thật.
-
-    Patch ở CẢ HAI nơi dùng `build_model`:
-      - `src.models.builder`  -> dùng bởi `load_trained_model`
-      - `src.pipelines.predictor` -> dùng cho nhánh chưa có checkpoint
-
-    Returns:
-        dict: các tham số mà `build_model` đã được gọi với
-              (`use_pretrained`, `num_classes`, `device`).
-    """
     calls = {}
 
     def fake_build_model(use_pretrained=False, num_classes=3, device='cpu'):

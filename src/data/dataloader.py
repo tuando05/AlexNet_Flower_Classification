@@ -12,12 +12,6 @@ SPLITS = ('train', 'val', 'test')
 
 
 def _ensure_split_ready(data_dir, split):
-    """
-    Kiểm tra một split có đủ dữ liệu cho cả 3 lớp hay không.
-
-    Raises:
-        RuntimeError: nếu split thiếu thư mục lớp hoặc lớp không có ảnh nào.
-    """
     split_dir = os.path.join(data_dir, split)
     if not os.path.isdir(split_dir):
         raise RuntimeError(
@@ -36,30 +30,33 @@ def _ensure_split_ready(data_dir, split):
         )
 
 
-def create_dataloaders(data_dir=config.DATA_DIR, batch_size=config.BATCH_SIZE):
-    """
-    Creates PyTorch DataLoaders for train, val, and test splits.
-
-    Raises:
-        RuntimeError: nếu dataset chưa sẵn sàng hoặc thiếu ảnh ở bất kỳ split nào.
-    """
+def create_dataloaders(
+    data_dir=config.DATA_DIR,
+    batch_size=config.BATCH_SIZE,
+    num_workers=config.NUM_WORKERS,
+    pin_memory=config.PIN_MEMORY,
+):
     train_transforms, val_test_transforms = get_transforms()
 
-    # Đảm bảo dataset tồn tại (tải/split nếu cần, raise nếu không thể)
     prepare_flower_dataset(target_base_dir=data_dir)
 
-    # Kiểm tra cả 3 split trước khi dựng ImageFolder
     for split in SPLITS:
         _ensure_split_ready(data_dir, split)
 
-    dirs = {split: os.path.join(data_dir, split) for split in SPLITS}
+    train_dataset = torchvision.datasets.ImageFolder(
+        root=os.path.join(data_dir, 'train'), transform=train_transforms
+    )
+    val_dataset = torchvision.datasets.ImageFolder(
+        root=os.path.join(data_dir, 'val'), transform=val_test_transforms
+    )
+    test_dataset = torchvision.datasets.ImageFolder(
+        root=os.path.join(data_dir, 'test'), transform=val_test_transforms
+    )
 
-    train_dataset = torchvision.datasets.ImageFolder(root=dirs['train'], transform=train_transforms)
-    val_dataset = torchvision.datasets.ImageFolder(root=dirs['val'], transform=val_test_transforms)
-    test_dataset = torchvision.datasets.ImageFolder(root=dirs['test'], transform=val_test_transforms)
-
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=0)
-    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=0)
-    test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False, num_workers=0)
-
-    return train_loader, val_loader, test_loader, train_dataset.classes
+    loader_kwargs = {'batch_size': batch_size, 'num_workers': num_workers, 'pin_memory': pin_memory}
+    return (
+        DataLoader(train_dataset, shuffle=True, **loader_kwargs),
+        DataLoader(val_dataset, shuffle=False, **loader_kwargs),
+        DataLoader(test_dataset, shuffle=False, **loader_kwargs),
+        train_dataset.classes,
+    )

@@ -1,8 +1,8 @@
-"""Kiểm thử REST API của web app (dùng predictor giả, không load checkpoint)."""
-
+import asyncio
 import io
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -11,12 +11,18 @@ from app import main as app_main
 
 
 class FakePredictor:
-    """Predictor giả để test API mà không cần checkpoint ~240MB."""
-
-    def __init__(self, class_names=None, is_trained=True):
+    def __init__(
+        self,
+        class_names=None,
+        is_trained=True,
+        confidence=0.9,
+        confidence_threshold=config.CONFIDENCE_THRESHOLD,
+    ):
         self.class_names = list(class_names or config.TARGET_CLASSES)
         self.class_names_vi = config.CLASS_NAMES_VI
         self.is_trained = is_trained
+        self.confidence = confidence
+        self.confidence_threshold = confidence_threshold
         self.metadata = {
             'arch': 'alexnet',
             'use_pretrained': True,
@@ -34,8 +40,10 @@ class FakePredictor:
         return {
             'prediction': best,
             'prediction_vi': self.class_names_vi.get(best, best),
-            'confidence': 0.9,
-            'confidence_percentage': 90.0,
+            'confidence': self.confidence,
+            'confidence_percentage': round(self.confidence * 100, 2),
+            'is_uncertain': self.confidence < self.confidence_threshold,
+            'confidence_threshold': self.confidence_threshold,
             'model_trained': self.is_trained,
             'probabilities': {
                 cls: {
@@ -57,7 +65,6 @@ def make_image_bytes(fmt='JPEG', size=(64, 64)):
 
 @pytest.fixture
 def client(monkeypatch):
-    """Client với lifespan chạy thật nhưng predictor được thay bằng bản giả."""
     monkeypatch.setattr(app_main, 'create_predictor', lambda: FakePredictor())
     with TestClient(app_main.app) as test_client:
         yield test_client
@@ -70,8 +77,6 @@ def untrained_client(monkeypatch):
         yield test_client
 
 
-# ---------------------------------------------------------------- health
-
 def test_health_reports_model_metadata(client):
     body = client.get('/api/health').json()
 
@@ -81,6 +86,7 @@ def test_health_reports_model_metadata(client):
     assert body['target_classes'] == config.TARGET_CLASSES
     assert body['loaded_classes'] == config.TARGET_CLASSES
     assert body['device'] == str(config.DEVICE)
+    assert body['confidence_threshold'] == config.CONFIDENCE_THRESHOLD
     assert body['max_upload_mb'] == config.MAX_UPLOAD_SIZE_MB
 
     model = body['model']
@@ -97,8 +103,6 @@ def test_health_flags_untrained_model(untrained_client):
     assert body['model_loaded'] is True
     assert body['model_trained'] is False
 
-
-# ---------------------------------------------------------------- trang chủ
 
 def test_root_renders_html(client):
     response = client.get('/')
@@ -118,7 +122,20 @@ def test_root_uses_real_sample_images(client):
     assert 'sample-img-placeholder' not in response.text, "không được dùng lại placeholder canvas/emoji"
 
 
-# ---------------------------------------------------------------- predict
+def test_favicon_is_served(client):
+    response = client.get('/favicon.ico')
+
+    assert response.status_code == 200
+    assert response.headers['content-type'].startswith('image/')
+    assert len(response.content) > 0
+
+
+def test_index_html_redirects_to_root(client):
+    response = client.get('/index.html', follow_redirects=False)
+
+    assert response.status_code in (307, 308)
+    assert response.headers['location'] == '/'
+
 
 def test_predict_returns_prediction(client):
     response = client.post(
@@ -209,8 +226,6 @@ def test_predict_marks_untrained_model(untrained_client):
     assert response.json()['data']['model_trained'] is False
 
 
-# ---------------------------------------------------------------- ảnh mẫu
-
 def test_sample_images_are_served(client):
     samples = app_main.get_sample_images()
     if not samples:
@@ -239,3 +254,42 @@ def test_api_samples_endpoint(client):
 
     for sample in body['samples']:
         assert sample['url'].startswith('/samples/')
+
+
+def test_predict_marks_low_confidence_uncertain(monkeypatch):
+    monkeypatch.setattr(
+        app_main,
+        'create_predictor',
+        lambda: FakePredictor(confidence=0.55, confidence_threshold=0.80),
+    )
+    with TestClient(app_main.app) as low_client:
+        response = low_client.post(
+            '/api/predict',
+            files={'file': ('mo.jpg', make_image_bytes(), 'image/jpeg')},
+        )
+
+    assert response.status_code == 200
+    data = response.json()['data']
+    assert data['is_uncertain'] is True
+    assert data['confidence_threshold'] == 0.80
+
+
+def test_read_upload_with_limit_aborts_early_without_buffering_all():
+    class CountingUploadFile:
+        def __init__(self, total_chunks=10, chunk_bytes=8):
+            self.total_chunks = total_chunks
+            self.chunk_bytes = chunk_bytes
+            self.reads = 0
+
+        async def read(self, _size=-1):
+            if self.reads >= self.total_chunks:
+                return b''
+            self.reads += 1
+            return b'x' * self.chunk_bytes
+
+    upload = CountingUploadFile(total_chunks=10, chunk_bytes=8)
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(app_main._read_upload_with_limit(upload, max_bytes=12, chunk_size=8))
+
+    assert exc_info.value.status_code == 413
+    assert upload.reads == 2

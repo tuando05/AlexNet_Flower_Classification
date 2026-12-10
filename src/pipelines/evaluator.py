@@ -2,7 +2,6 @@ import logging
 import os
 import sys
 
-# Ensure root directory is in python path
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
@@ -25,14 +24,23 @@ from src.data.dataloader import create_dataloaders
 logger = logging.getLogger('src.pipelines.evaluator')
 
 
-def evaluate_model():
-    """
-    Evaluates saved AlexNet model on the test dataset and prints evaluation metrics.
+def remap_predictions(preds, model_classes, target_classes):
+    model_classes = list(model_classes)
+    target_classes = list(target_classes)
 
-    Returns:
-        dict | None: {'accuracy': float, 'macro_f1': float, 'class_names': list}
-                     hoặc None nếu chưa có checkpoint.
-    """
+    if set(model_classes) != set(target_classes):
+        raise ValueError(
+            f"Tập lớp trong checkpoint ({model_classes}) không khớp tập lớp đánh giá ({target_classes})."
+        )
+
+    if model_classes == target_classes:
+        return [int(p) for p in preds]
+
+    index_map = {i: target_classes.index(cls) for i, cls in enumerate(model_classes)}
+    return [index_map[int(p)] for p in preds]
+
+
+def evaluate_model():
     if not os.path.exists(config.MODEL_PATH):
         logger.error(
             "Không tìm thấy checkpoint tại %s. Hãy huấn luyện mô hình trước.",
@@ -58,11 +66,9 @@ def evaluate_model():
     if list(class_names) != list(loader_classes):
         logger.warning(
             "Thứ tự lớp trong checkpoint khác thứ tự của ImageFolder "
-            "(%s vs %s) -> kết quả đánh giá có thể bị sai lệch.",
+            "(%s vs %s) -> tự động ánh xạ lại chỉ số dự đoán cho khớp.",
             class_names, loader_classes,
         )
-
-    model.eval()
 
     all_preds = []
     all_labels = []
@@ -70,12 +76,11 @@ def evaluate_model():
     logger.info("Đang đánh giá mô hình trên tập test...")
     with torch.no_grad():
         for inputs, labels in test_loader:
-            inputs = inputs.to(config.DEVICE)
-            outputs = model(inputs)
-            _, preds = torch.max(outputs, 1)
+            outputs = model(inputs.to(config.DEVICE))
+            all_preds.extend(outputs.argmax(dim=1).cpu().tolist())
+            all_labels.extend(labels.tolist())
 
-            all_preds.extend(preds.cpu().numpy())
-            all_labels.extend(labels.numpy())
+    all_preds = remap_predictions(all_preds, class_names, loader_classes)
 
     report = classification_report(all_labels, all_preds, target_names=loader_classes)
 

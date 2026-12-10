@@ -5,7 +5,6 @@ import sys
 import time
 from datetime import datetime
 
-# Ensure root directory is in python path
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
@@ -29,9 +28,6 @@ logger = logging.getLogger('src.pipelines.trainer')
 
 
 def save_training_artifacts(history, class_names):
-    """
-    Lưu lịch sử huấn luyện (JSON) và biểu đồ loss/accuracy của quá trình train.
-    """
     os.makedirs(config.OUTPUT_DIR, exist_ok=True)
 
     history_path = os.path.join(config.OUTPUT_DIR, "history.json")
@@ -67,73 +63,61 @@ def save_training_artifacts(history, class_names):
     logger.info("Đã lưu biểu đồ huấn luyện: %s", curves_path)
 
 
+def _run_epoch(model, loader, criterion, device, amp_enabled, optimizer=None, scaler=None):
+    is_train = optimizer is not None
+    model.train() if is_train else model.eval()
+    running_loss = 0.0
+    running_corrects = 0
+
+    with torch.set_grad_enabled(is_train):
+        for inputs, labels in loader:
+            inputs = inputs.to(device)
+            labels = labels.to(device)
+
+            if is_train:
+                optimizer.zero_grad()
+
+            with torch.amp.autocast(device_type='cuda', enabled=amp_enabled):
+                outputs = model(inputs)
+                loss = criterion(outputs, labels)
+
+            if is_train:
+                scaler.scale(loss).backward()
+                scaler.step(optimizer)
+                scaler.update()
+
+            running_loss += loss.item() * inputs.size(0)
+            running_corrects += (outputs.argmax(dim=1) == labels).sum().item()
+
+    total = len(loader.dataset)
+    return running_loss / total, running_corrects / total
+
+
 def train_model(model, train_loader, val_loader, criterion, optimizer, scheduler, num_epochs=15,
-                device=config.DEVICE, early_stopping_patience=config.EARLY_STOPPING_PATIENCE):
-    """
-    Trains PyTorch AlexNet model and saves best checkpoint based on validation accuracy.
-
-    Args:
-        early_stopping_patience: Số epoch liên tiếp không cải thiện val_acc thì dừng sớm.
-            Đặt None hoặc 0 để tắt early stopping.
-
-    Returns:
-        dict: history gồm train_loss, train_acc, val_loss, val_acc theo từng epoch.
-    """
+                device=config.DEVICE, early_stopping_patience=config.EARLY_STOPPING_PATIENCE,
+                use_amp=config.USE_AMP):
     os.makedirs(config.CHECKPOINT_DIR, exist_ok=True)
     history = {'train_loss': [], 'train_acc': [], 'val_loss': [], 'val_acc': []}
     best_val_acc = 0.0
     best_epoch = 0
     epochs_without_improvement = 0
 
-    logger.info("Bắt đầu huấn luyện trên thiết bị: %s", device)
+    amp_enabled = bool(use_amp and torch.device(device).type == 'cuda')
+    scaler = torch.amp.GradScaler('cuda', enabled=amp_enabled)
+
+    logger.info("Bắt đầu huấn luyện trên thiết bị: %s (AMP=%s)", device, amp_enabled)
     logger.info("Epochs: %d | Early stopping patience: %s", num_epochs, early_stopping_patience)
     logger.info("-" * 60)
 
     for epoch in range(num_epochs):
         epoch_start = time.time()
 
-        # Training Phase
-        model.train()
-        running_loss = 0.0
-        running_corrects = 0
-
-        for inputs, labels in train_loader:
-            inputs = inputs.to(device)
-            labels = labels.to(device)
-
-            optimizer.zero_grad()
-            outputs = model(inputs)
-            loss = criterion(outputs, labels)
-            _, preds = torch.max(outputs, 1)
-
-            loss.backward()
-            optimizer.step()
-
-            running_loss += loss.item() * inputs.size(0)
-            running_corrects += torch.sum(preds == labels.data)
-
-        epoch_train_loss = running_loss / len(train_loader.dataset)
-        epoch_train_acc = (running_corrects.double() / len(train_loader.dataset)).item()
-
-        # Validation Phase
-        model.eval()
-        running_val_loss = 0.0
-        running_val_corrects = 0
-
-        with torch.no_grad():
-            for inputs, labels in val_loader:
-                inputs = inputs.to(device)
-                labels = labels.to(device)
-
-                outputs = model(inputs)
-                loss = criterion(outputs, labels)
-                _, preds = torch.max(outputs, 1)
-
-                running_val_loss += loss.item() * inputs.size(0)
-                running_val_corrects += torch.sum(preds == labels.data)
-
-        epoch_val_loss = running_val_loss / len(val_loader.dataset)
-        epoch_val_acc = (running_val_corrects.double() / len(val_loader.dataset)).item()
+        epoch_train_loss, epoch_train_acc = _run_epoch(
+            model, train_loader, criterion, device, amp_enabled, optimizer=optimizer, scaler=scaler
+        )
+        epoch_val_loss, epoch_val_acc = _run_epoch(
+            model, val_loader, criterion, device, amp_enabled
+        )
 
         if scheduler:
             scheduler.step(epoch_val_loss)
@@ -153,7 +137,6 @@ def train_model(model, train_loader, val_loader, criterion, optimizer, scheduler
             elapsed,
         )
 
-        # Chỉ lưu khi thực sự tốt hơn epoch trước (tránh ghi đè liên tục)
         if epoch_val_acc > best_val_acc:
             best_val_acc = epoch_val_acc
             best_epoch = epoch + 1
@@ -182,7 +165,6 @@ def train_model(model, train_loader, val_loader, criterion, optimizer, scheduler
                 epochs_without_improvement, early_stopping_patience or '-',
             )
 
-        # Early stopping
         if early_stopping_patience and epochs_without_improvement >= early_stopping_patience:
             logger.info("  --> EARLY STOPPING tại epoch %d (best epoch: %d)", epoch + 1, best_epoch)
             break
@@ -198,7 +180,6 @@ def main():
 
     set_seed(config.SEED)
 
-    # create_dataloaders() tự chuẩn bị dataset và raise lỗi nếu thiếu dữ liệu
     train_loader, val_loader, _, class_names = create_dataloaders()
     logger.info("Các lớp của dataset: %s", class_names)
 
@@ -208,7 +189,7 @@ def main():
         device=config.DEVICE
     )
 
-    criterion = nn.CrossEntropyLoss()
+    criterion = nn.CrossEntropyLoss(label_smoothing=config.LABEL_SMOOTHING)
     optimizer = optim.Adam(model.parameters(), lr=config.LEARNING_RATE, weight_decay=config.WEIGHT_DECAY)
     scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='min', patience=2, factor=0.5)
 

@@ -1,11 +1,9 @@
-# Byte-compiled / Python cache
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 .Python
 
-# Environments
 .venv/
 venv/
 env/
@@ -14,26 +12,21 @@ env.bak/
 venv.bak/
 .env
 
-# Jupyter Notebook Checkpoints
 .ipynb_checkpoints/
 
-# Pytest
 .pytest_cache/
 .coverage
 htmlcov/
 
-# Cache của linter
 .ruff_cache/
 .mypy_cache/
 
-# Datasets & Data Folders
 flower_data_3classes/
 /datasets/
 *.zip
 *.tar
 *.gz
 
-# Model Weights & Checkpoints (large files)
 checkpoints/*.pth
 checkpoints/*.pt
 checkpoints/*.onnx
@@ -43,7 +36,6 @@ checkpoints/*.h5
 *.pt
 *.onnx
 
-# IDE & Editor Settings
 .vscode/
 .idea/
 *.swp
@@ -51,7 +43,6 @@ checkpoints/*.h5
 *.sublime-project
 *.sublime-workspace
 
-# OS Generated Files
 .DS_Store
 .DS_Store?
 ._*
@@ -60,7 +51,6 @@ checkpoints/*.h5
 ehthumbs.db
 Thumbs.db
 
-# Output artifacts & logs
 outputs/*
 !outputs/.gitkeep
 *.log

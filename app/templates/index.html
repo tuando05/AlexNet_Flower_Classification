@@ -5,13 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Flower Classifier - AlexNet PyTorch</title>
     <meta name="description" content="Ứng dụng phân loại 3 loại hoa (Hoa Hồng, Hoa Cúc, Hoa Ly) sử dụng mô hình Deep Learning AlexNet và PyTorch.">
-    <!-- Google Fonts -->
+    <link rel="icon" href="/static/favicon.ico" sizes="any">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <!-- Font Awesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- Custom CSS -->
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body data-model-trained="{{ 'true' if model_trained else 'false' }}">
@@ -20,7 +18,6 @@
     <div class="background-glob bg-glob-3"></div>
 
     <div class="app-container">
-        <!-- Header Section -->
         <header class="main-header">
             <div class="logo-container">
                 <div class="logo-icon">
@@ -38,14 +35,13 @@
             </div>
         </header>
 
-        <!-- Main Content Layout -->
         <main class="main-grid">
-            <!-- Left Panel: Input & Controls -->
             <section class="glass-panel">
                 <h2 class="panel-title"><i class="fa-solid fa-cloud-arrow-up"></i> Tải Ảnh Hoa Dự Đoán</h2>
 
-                <div class="drop-zone" id="dropZone" data-max-upload-mb="{{ max_upload_mb }}">
-                    <input type="file" id="fileInput" accept="image/*" class="file-input">
+                <div class="drop-zone" id="dropZone" data-max-upload-mb="{{ max_upload_mb }}"
+                     role="button" tabindex="0" aria-label="Kéo thả hoặc bấm để chọn ảnh hoa cần phân loại">
+                    <input type="file" id="fileInput" accept="image/*" class="file-input" tabindex="-1" aria-hidden="true">
                     <div id="dropZoneContent">
                         <div class="upload-icon-wrapper">
                             <i class="fa-solid fa-image"></i>
@@ -53,14 +49,13 @@
                         <p class="drop-text">Kéo & thả ảnh hoa vào đây hoặc <span class="browse-btn">Chọn tệp ảnh</span></p>
                         <p class="drop-subtext">Hỗ trợ định dạng PNG, JPG, JPEG, BMP, WEBP (Tối đa {{ max_upload_mb }}MB)</p>
                     </div>
-                    
+
                     <div class="preview-wrapper hidden" id="previewWrapper">
                         <img id="imagePreview" src="" alt="Ảnh hoa được chọn" class="image-preview">
                         <button class="remove-btn" id="removeBtn" title="Xóa ảnh"><i class="fa-solid fa-xmark"></i></button>
                     </div>
                 </div>
 
-                <!-- Cảnh báo model chưa được huấn luyện -->
                 <div class="alert-banner alert-warning hidden" id="modelWarning">
                     <i class="fa-solid fa-triangle-exclamation"></i>
                     <span>Chưa tìm thấy model đã huấn luyện — kết quả dự đoán sẽ không có ý nghĩa. Hãy chạy <code>python -m src.pipelines.trainer</code>.</span>
@@ -73,7 +68,6 @@
                     </button>
                 </div>
 
-                <!-- Sample Images Quick Selection -->
                 {% if samples %}
                 <div class="samples-section">
                     <h3 class="samples-title"><i class="fa-solid fa-wand-magic"></i> Hoặc chọn mẫu ảnh thử nghiệm:</h3>
@@ -89,7 +83,6 @@
                 {% endif %}
             </section>
 
-            <!-- Right Panel: Results & Probability Visualization -->
             <section class="glass-panel">
                 <h2 class="panel-title"><i class="fa-solid fa-square-poll-vertical"></i> Kết Quả Phân Loại</h2>
 
@@ -100,7 +93,6 @@
                 </div>
 
                 <div class="hidden" id="resultsContent">
-                    <!-- Top Prediction Winner Card -->
                     <div class="winner-card">
                         <div class="winner-header">
                             <span class="winner-label">Dự Đoán Chính Xác Nhất</span>
@@ -115,15 +107,17 @@
                         </div>
                     </div>
 
-                    <!-- Probability Bars Breakdown -->
+                    <div class="alert-banner alert-warning hidden" id="uncertaintyWarning">
+                        <i class="fa-solid fa-circle-question"></i>
+                        <span id="uncertaintyText">Độ tin cậy thấp — ảnh có thể không thuộc 3 loài hoa mục tiêu hoặc bị mờ/thiếu sáng.</span>
+                    </div>
+
                     <div class="probabilities-section">
                         <h3 class="prob-section-title">Phân Phối Độ Tin Cậy Xác Suất</h3>
                         <div class="prob-list" id="probList">
-                            <!-- Dynamically generated progress bars -->
                         </div>
                     </div>
 
-                    <!-- Model Info Footer -->
                     <div class="info-footer">
                         <div class="info-item">
                             <i class="fa-solid fa-microchip"></i>
@@ -138,13 +132,11 @@
             </section>
         </main>
 
-        <!-- Footer -->
         <footer class="app-footer">
             <p>© 2026 AlexNet Flower Classification Project • Developed with PyTorch & FastAPI</p>
         </footer>
     </div>
 
-    <!-- Script -->
     <script src="/static/script.js"></script>
 </body>
 </html>

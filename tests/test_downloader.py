@@ -1,5 +1,3 @@
-"""Kiểm thử logic tải & kiểm tra dữ liệu (không cần mạng)."""
-
 import os
 
 import pytest
@@ -66,11 +64,6 @@ def test_find_v1_root_returns_none_for_unknown_structure(tmp_path):
 
 
 def test_download_and_filter_returns_true_without_network_when_data_exists(tmp_path):
-    """
-    Nếu dữ liệu đã có sẵn, hàm phải trả True NGAY và không hề import/gọi kagglehub.
-
-    Điều này đảm bảo chạy lại script không ghi đè dữ liệu người dùng.
-    """
     make_images(os.path.join(str(tmp_path), 'train', 'daisy'), 'a.jpg')
 
     assert download_and_filter_dataset(target_base_dir=str(tmp_path)) is True
@@ -80,7 +73,6 @@ def test_download_and_filter_force_removes_old_data(tmp_path, monkeypatch):
     make_images(os.path.join(str(tmp_path), 'train', 'daisy'), 'a.jpg')
     monkeypatch.setattr(downloader, 'has_existing_data', lambda *a, **k: False)
 
-    # Không có kagglehub trong môi trường test thì hàm phải trả False thay vì crash
     import importlib.util
     if importlib.util.find_spec('kagglehub') is not None:
         pytest.skip("kagglehub có sẵn -> bỏ qua test nhánh lỗi")

@@ -1,33 +1,34 @@
 document.addEventListener('DOMContentLoaded', () => {
-    // DOM Elements
-    const dropZone = document.getElementById('dropZone');
-    const fileInput = document.getElementById('fileInput');
-    const dropZoneContent = document.getElementById('dropZoneContent');
-    const previewWrapper = document.getElementById('previewWrapper');
-    const imagePreview = document.getElementById('imagePreview');
-    const removeBtn = document.getElementById('removeBtn');
-    const predictBtn = document.getElementById('predictBtn');
-    const spinner = document.getElementById('spinner');
+    const $ = (id) => document.getElementById(id);
+
+    const dropZone = $('dropZone');
+    const fileInput = $('fileInput');
+    const dropZoneContent = $('dropZoneContent');
+    const previewWrapper = $('previewWrapper');
+    const imagePreview = $('imagePreview');
+    const removeBtn = $('removeBtn');
+    const predictBtn = $('predictBtn');
+    const spinner = $('spinner');
     const btnText = predictBtn.querySelector('.btn-text');
 
-    const emptyState = document.getElementById('emptyState');
-    const resultsContent = document.getElementById('resultsContent');
-    const winnerNameVi = document.getElementById('winnerNameVi');
-    const winnerNameEn = document.getElementById('winnerNameEn');
-    const confidenceBadge = document.getElementById('confidenceBadge');
-    const flowerIcon = document.getElementById('flowerIcon');
-    const probList = document.getElementById('probList');
-    const modelWarning = document.getElementById('modelWarning');
+    const emptyState = $('emptyState');
+    const resultsContent = $('resultsContent');
+    const winnerNameVi = $('winnerNameVi');
+    const winnerNameEn = $('winnerNameEn');
+    const confidenceBadge = $('confidenceBadge');
+    const flowerIcon = $('flowerIcon');
+    const probList = $('probList');
+    const modelWarning = $('modelWarning');
+    const uncertaintyWarning = $('uncertaintyWarning');
+    const uncertaintyText = $('uncertaintyText');
 
     const sampleCards = document.querySelectorAll('.sample-card');
 
     let selectedFile = null;
 
-    // Giới hạn dung lượng upload, sinh ra từ template (config.MAX_UPLOAD_SIZE_MB)
     const MAX_UPLOAD_MB = parseFloat(dropZone.dataset.maxUploadMb || '10');
     const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
-    // Flower Icon Map
     const flowerIcons = {
         'rose': '🌹',
         'daisy': '🌼',
@@ -40,7 +41,6 @@ document.addEventListener('DOMContentLoaded', () => {
         'lily': 'lily-fill'
     };
 
-    // Hiển thị cảnh báo nếu server báo model chưa được huấn luyện
     function setModelWarning(isTrained) {
         if (!modelWarning) return;
         modelWarning.classList.toggle('hidden', isTrained);
@@ -50,34 +50,18 @@ document.addEventListener('DOMContentLoaded', () => {
         alert(`Lỗi: ${message}`);
     }
 
-    // Cảnh báo ngay khi tải trang nếu server báo chưa có model đã huấn luyện
     setModelWarning(document.body.dataset.modelTrained !== 'false');
 
-    // Drag & Drop Event Listeners
-    ['dragenter', 'dragover'].forEach(eventName => {
-        dropZone.addEventListener(eventName, (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            dropZone.classList.add('dragover');
-        });
-    });
+    dropZone.addEventListener('click', () => fileInput.click());
 
-    ['dragleave', 'drop'].forEach(eventName => {
-        dropZone.addEventListener(eventName, (e) => {
+    dropZone.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            e.stopPropagation();
-            dropZone.classList.remove('dragover');
-        });
-    });
-
-    dropZone.addEventListener('drop', (e) => {
-        const files = e.dataTransfer.files;
-        if (files.length > 0) {
-            handleFileSelect(files[0]);
+            fileInput.click();
         }
     });
 
-    fileInput.addEventListener('change', (e) => {
+    fileInput.addEventListener('change', () => {
         if (fileInput.files.length > 0) {
             handleFileSelect(fileInput.files[0]);
         }
@@ -88,9 +72,81 @@ document.addEventListener('DOMContentLoaded', () => {
         resetFileInput();
     });
 
-    // Handle Image Selection
+    function isFileDrag(e) {
+        const types = e.dataTransfer?.types;
+        return !!types && Array.from(types).includes('Files');
+    }
+
+    let dragDepth = 0;
+
+    ['dragenter', 'dragover'].forEach((eventName) => {
+        dropZone.addEventListener(eventName, (e) => {
+            if (!isFileDrag(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = 'copy';
+            if (eventName === 'dragenter') dragDepth += 1;
+            dropZone.classList.add('dragover');
+        });
+    });
+
+    dropZone.addEventListener('dragleave', (e) => {
+        if (!isFileDrag(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) dropZone.classList.remove('dragover');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dragDepth = 0;
+        dropZone.classList.remove('dragover');
+
+        const dataTransfer = e.dataTransfer;
+        if (!dataTransfer) return;
+
+        let file = dataTransfer.files?.[0];
+        if (!file && dataTransfer.items) {
+            const item = Array.from(dataTransfer.items).find((i) => i.kind === 'file');
+            if (item) file = item.getAsFile();
+        }
+
+        if (file) {
+            handleFileSelect(file);
+        } else if (isFileDrag(e)) {
+            showError('Không đọc được tệp vừa kéo vào. Hãy thử bấm vào khung để chọn tệp.');
+        } else {
+            showError('Chỉ hỗ trợ kéo & thả tệp ảnh từ máy tính. Nếu ảnh đang ở trang web khác, hãy tải về rồi kéo vào đây.');
+        }
+    });
+
+    function isExternalDrag(e) {
+        const types = e.dataTransfer?.types;
+        if (!types) return false;
+        const list = Array.from(types);
+        return list.includes('Files') || list.includes('text/uri-list');
+    }
+
+    ['dragover', 'drop'].forEach((eventName) => {
+        window.addEventListener(eventName, (e) => {
+            if (!isExternalDrag(e)) return;
+            e.preventDefault();
+            if (eventName === 'drop') {
+                dragDepth = 0;
+                dropZone.classList.remove('dragover');
+            }
+        });
+    });
+
+    function isImageFile(file) {
+        if (file.type) return file.type.startsWith('image/');
+        return /\.(jpe?g|png|bmp|webp)$/i.test(file.name || '');
+    }
+
     function handleFileSelect(file) {
-        if (!file.type.startsWith('image/')) {
+        if (!isImageFile(file)) {
             showError('Vui lòng chọn tệp định dạng hình ảnh!');
             return;
         }
@@ -120,10 +176,9 @@ document.addEventListener('DOMContentLoaded', () => {
         predictBtn.disabled = true;
         emptyState.classList.remove('hidden');
         resultsContent.classList.add('hidden');
+        if (uncertaintyWarning) uncertaintyWarning.classList.add('hidden');
     }
 
-    // Ảnh mẫu thật (server phục vụ tại /samples/*.jpg)
-    // Trước đây UI tự vẽ gradient + emoji bằng canvas nên kết quả dự đoán vô nghĩa.
     sampleCards.forEach(card => {
         card.addEventListener('click', async () => {
             const url = card.getAttribute('data-url');
@@ -144,11 +199,9 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    // Handle Prediction Request
     predictBtn.addEventListener('click', async () => {
         if (!selectedFile) return;
 
-        // UI Loading state
         predictBtn.disabled = true;
         btnText.classList.add('hidden');
         spinner.classList.remove('hidden');
@@ -165,12 +218,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const payload = await response.json().catch(() => null);
 
             if (!response.ok) {
-                // FastAPI trả chi tiết lỗi trong trường 'detail'
-                const detail = payload && payload.detail ? payload.detail : `HTTP ${response.status}`;
+                const detail = payload?.detail || `HTTP ${response.status}`;
                 throw new Error(detail);
             }
 
-            if (payload && payload.success) {
+            if (payload?.success) {
                 renderResults(payload.data);
             } else {
                 throw new Error('Máy chủ trả về kết quả không hợp lệ.');
@@ -185,22 +237,28 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Render Prediction Results to UI
     function renderResults(data) {
         emptyState.classList.add('hidden');
         resultsContent.classList.remove('hidden');
 
-        // Render Winner Info
         const winnerKey = data.prediction;
         winnerNameVi.textContent = data.prediction_vi;
         winnerNameEn.textContent = `Class ID: ${winnerKey}`;
         confidenceBadge.textContent = `${data.confidence_percentage}% Confidence`;
         flowerIcon.textContent = flowerIcons[winnerKey] || '🌸';
 
-        // Cảnh báo nếu server báo model chưa được huấn luyện
         setModelWarning(data.model_trained !== false);
 
-        // Render Probability List Bars
+        if (uncertaintyWarning) {
+            const isUncertain = Boolean(data.is_uncertain);
+            uncertaintyWarning.classList.toggle('hidden', !isUncertain);
+            if (isUncertain && uncertaintyText) {
+                const thresholdPct = Math.round((data.confidence_threshold ?? 0.8) * 100);
+                uncertaintyText.textContent =
+                    `Độ tin cậy thấp (${data.confidence_percentage}% < ngưỡng ${thresholdPct}%) — ảnh có thể không thuộc 3 loài hoa mục tiêu hoặc bị mờ/thiếu sáng.`;
+            }
+        }
+
         probList.innerHTML = '';
 
         const sortedProbs = Object.values(data.probabilities).sort((a, b) => b.percentage - a.percentage);
@@ -223,7 +281,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
             probList.appendChild(probItem);
 
-            // Animate bar width
             setTimeout(() => {
                 const barFill = probItem.querySelector('.prob-bar-fill');
                 barFill.style.width = `${item.percentage}%`;

@@ -1,10 +1,3 @@
-"""
-Kịch bản tải & lọc bộ dữ liệu Kaggle 3 loại hoa (Daisy, Lily, Rose).
-
-Đây là NGUỒN DUY NHẤT chứa logic tải dữ liệu Kaggle của dự án.
-`download_data.py` chỉ là CLI wrapper gọi hàm `download_and_filter_dataset()`.
-"""
-
 import logging
 import os
 import shutil
@@ -13,29 +6,24 @@ import config
 
 logger = logging.getLogger(__name__)
 
-# Dataset Kaggle gốc (Version 1)
 KAGGLE_DATASET_HANDLE = "utkarshsaxenadn/flower-classification-5-classes-roselilyetc"
 
-# Ánh xạ tên thư mục gốc trong Kaggle -> tên split chuẩn của dự án
 SPLIT_MAP = {
     'Training Data': 'train',
     'Validation Data': 'val',
     'Testing Data': 'test',
 }
 
-# Ánh xạ tên lớp trong Kaggle -> tên lớp chuẩn của dự án
 CLASS_MAP = {
     'Daisy': 'daisy',
     'Lily': 'lily',
     'Rose': 'rose',
 }
 
-# Định dạng ảnh được chấp nhận
 IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.bmp')
 
 
 def list_images(directory):
-    """Trả về danh sách tên file ảnh hợp lệ trong thư mục."""
     if not os.path.isdir(directory):
         return []
     return [
@@ -45,12 +33,6 @@ def list_images(directory):
 
 
 def has_existing_data(target_base_dir=config.DATA_DIR):
-    """
-    Kiểm tra dataset đã có ảnh thật cho 3 lớp hay chưa.
-
-    Chỉ cần ít nhất 1 split có ảnh được coi là đã có dữ liệu để tránh việc
-    script tự động tải lại và ghi đè lên dữ liệu người dùng.
-    """
     for split in SPLIT_MAP.values():
         for cls in config.TARGET_CLASSES:
             if list_images(os.path.join(target_base_dir, split, cls)):
@@ -59,11 +41,6 @@ def has_existing_data(target_base_dir=config.DATA_DIR):
 
 
 def _find_v1_root(download_path):
-    """
-    Tìm thư mục gốc của bản dataset v1 trong cache Kaggle.
-
-    Cấu trúc v1 chứa đồng thời 'Training Data' và 'Validation Data'.
-    """
     for root, dirs, _ in os.walk(download_path):
         if 'Training Data' in dirs and 'Validation Data' in dirs:
             return root
@@ -71,16 +48,6 @@ def _find_v1_root(download_path):
 
 
 def download_and_filter_dataset(target_base_dir=config.DATA_DIR, force=False):
-    """
-    Tải bộ dữ liệu Kaggle và chỉ trích xuất 3 loại hoa cần thiết.
-
-    Args:
-        target_base_dir: Thư mục đích (mặc định `config.DATA_DIR`).
-        force: Xóa dữ liệu cũ và tải lại từ đầu.
-
-    Returns:
-        bool: True nếu dataset sẵn sàng sử dụng, False nếu tải thất bại.
-    """
     if has_existing_data(target_base_dir) and not force:
         logger.info("Dữ liệu đã tồn tại tại: %s", target_base_dir)
         logger.info("Sử dụng cờ '--force' nếu bạn muốn xóa và tải lại từ đầu.")

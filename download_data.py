@@ -1,28 +1,11 @@
-#!/usr/bin/env python
-# -*- coding: utf-8 -*-
-
-"""
-CLI tải và lọc bộ dữ liệu Kaggle 3 loại hoa (Daisy, Lily, Rose).
-
-Toàn bộ logic nằm trong `src.data.downloader` — script này chỉ lo phần
-đối số dòng lệnh và thiết lập môi trường chạy.
-
-Cách dùng:
-    python download_data.py                # tải nếu chưa có dữ liệu
-    python download_data.py --force        # xóa dữ liệu cũ rồi tải lại
-    python download_data.py --target-dir D # lưu vào thư mục khác
-"""
-
 import argparse
 import os
 import sys
 
-# Ensure root directory and local .venv site-packages are in python path
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
-# Auto-include local virtual environment packages if present
 venv_site_packages = os.path.join(BASE_DIR, ".venv", "Lib", "site-packages")
 if os.path.exists(venv_site_packages) and venv_site_packages not in sys.path:
     sys.path.insert(0, venv_site_packages)

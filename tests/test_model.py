@@ -1,5 +1,3 @@
-"""Kiểm thử kiến trúc AlexNet và lớp builder."""
-
 import pytest
 import torch
 
@@ -32,14 +30,9 @@ def test_build_model_moves_to_device():
 
 
 def test_pretrained_classifier_head_replaced():
-    """
-    Kiểm tra AlexNet pre-trained có thay lớp cuối đúng số lớp.
-
-    Bỏ qua nếu không tải được weights ImageNet (môi trường không có mạng).
-    """
     try:
         model = get_alexnet_pretrained(num_classes=5)
-    except Exception as e:  # pragma: no cover - phụ thuộc mạng
+    except Exception as e:
         pytest.skip(f"Không tải được weights ImageNet: {e}")
 
     assert model.classifier[-1].out_features == 5

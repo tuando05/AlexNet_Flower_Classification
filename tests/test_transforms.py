@@ -1,5 +1,3 @@
-"""Kiểm thử pipeline biến đổi ảnh (transforms)."""
-
 import numpy as np
 import pytest
 import torch
@@ -37,15 +35,10 @@ def test_train_transform_output_shape(sample_image):
 
 
 def test_image_size_matches_alexnet_expectation():
-    # AlexNet (torchvision) yêu cầu ảnh đầu vào tối thiểu 224x224
     assert config.IMAGE_SIZE == 224
 
 
 def test_normalization_is_applied():
-    """
-    Với ảnh đồng nhất một màu, sau Resize + CenterCrop giá trị từng kênh phải
-    đúng bằng công thức (pixel/255 - mean) / std.
-    """
     _, val_tf = get_transforms()
 
     pixel_value = 128
@@ -58,14 +51,12 @@ def test_normalization_is_applied():
 
 
 def test_normalized_values_are_not_in_raw_pixel_range(sample_image):
-    """Đảm bảo đã normalize thật (không phải chỉ ToTensor trả về [0, 1])."""
     _, val_tf = get_transforms()
     out = val_tf(sample_image)
     assert out.min().item() < 0.0 or out.max().item() > 1.5
 
 
 def test_train_transform_uses_random_augmentation(sample_image):
-    """Hai lần gọi train transform trên cùng ảnh phải khác nhau (do augmentation)."""
     torch.manual_seed(config.SEED)
     train_tf, _ = get_transforms()
     first = train_tf(sample_image)

@@ -1,5 +1,3 @@
-"""Kiểm thử rào chắn dữ liệu của create_dataloaders."""
-
 import os
 import shutil
 
@@ -20,7 +18,7 @@ def test_passes_when_all_splits_have_all_classes(tmp_path):
     _build_full_dataset(str(tmp_path))
 
     for split in ('train', 'val', 'test'):
-        _ensure_split_ready(str(tmp_path), split)  # không được raise
+        _ensure_split_ready(str(tmp_path), split)
 
 
 @pytest.mark.parametrize("missing_split", ['val', 'test'])
@@ -34,7 +32,6 @@ def test_raises_when_split_directory_missing(tmp_path, missing_split):
 
 def test_raises_when_a_class_is_empty(tmp_path):
     _build_full_dataset(str(tmp_path))
-    # Xoá ảnh của một lớp trong split train
     for name in os.listdir(os.path.join(str(tmp_path), 'train', 'lily')):
         os.remove(os.path.join(str(tmp_path), 'train', 'lily', name))
 

@@ -1,4 +1,1 @@
-# Tự nhận diện file text/nhị phân và chuẩn hoá LF cho mọi file text.
-# Không cần liệt kê từng phần mở rộng: `text=auto` đã bao quát, git tự nhận
-# diện file nhị phân (*.png, *.jpg, *.pth...) nên không cần khai báo `binary`.
 * text=auto eol=lf

@@ -1,5 +1,3 @@
-"""Kiểm thử FlowerPredictor (inference engine)."""
-
 import numpy as np
 import pytest
 import torch
@@ -38,11 +36,14 @@ def test_predict_returns_expected_structure(tmp_path, fake_model_builder, random
 
     assert set(result) == {
         'prediction', 'prediction_vi', 'confidence',
-        'confidence_percentage', 'model_trained', 'probabilities',
+        'confidence_percentage', 'is_uncertain', 'confidence_threshold',
+        'model_trained', 'probabilities',
     }
     assert result['model_trained'] is True
     assert result['prediction'] in ['daisy', 'lily', 'rose']
     assert 0.0 <= result['confidence'] <= 1.0
+    assert isinstance(result['is_uncertain'], bool)
+    assert result['confidence_threshold'] == config.CONFIDENCE_THRESHOLD
 
 
 def test_probabilities_cover_all_classes_and_sum_to_100(tmp_path, fake_model_builder, random_image):
@@ -67,7 +68,6 @@ def test_prediction_matches_highest_probability(tmp_path, fake_model_builder, ra
 
 
 def test_uses_class_order_from_checkpoint(tmp_path, fake_model_builder, random_image):
-    """Thứ tự lớp phải theo checkpoint, không phải theo config."""
     path = _make_checkpoint(tmp_path, ['rose', 'daisy', 'lily'])
 
     predictor = FlowerPredictor(model_path=path, device='cpu')
@@ -120,3 +120,35 @@ def test_grayscale_and_rgba_inputs_are_converted(tmp_path, fake_model_builder):
 
     assert predictor.predict_image(gray)['prediction'] in ['daisy', 'lily', 'rose']
     assert predictor.predict_image(rgba)['prediction'] in ['daisy', 'lily', 'rose']
+
+
+def test_reject_option_flags_low_confidence(tmp_path, fake_model_builder, random_image):
+    path = _make_checkpoint(tmp_path, ['daisy', 'lily', 'rose'])
+
+    strict = FlowerPredictor(model_path=path, device='cpu', confidence_threshold=0.9999)
+    permissive = FlowerPredictor(model_path=path, device='cpu', confidence_threshold=0.0)
+
+    assert strict.predict_image(random_image)['is_uncertain'] is True
+    assert permissive.predict_image(random_image)['is_uncertain'] is False
+
+
+def test_temperature_scaling_softens_probabilities(tmp_path, fake_model_builder, random_image):
+    path = _make_checkpoint(tmp_path, ['daisy', 'lily', 'rose'])
+
+    sharp = FlowerPredictor(model_path=path, device='cpu', temperature=0.5)
+    soft = FlowerPredictor(model_path=path, device='cpu', temperature=5.0)
+
+    assert soft.predict_image(random_image)['confidence'] <= sharp.predict_image(random_image)['confidence']
+
+
+@pytest.mark.parametrize("kwargs", [
+    {'confidence_threshold': -0.1},
+    {'confidence_threshold': 1.1},
+    {'temperature': 0.0},
+    {'temperature': -1.0},
+])
+def test_invalid_calibration_params_raise(tmp_path, fake_model_builder, kwargs):
+    path = _make_checkpoint(tmp_path, ['daisy', 'lily', 'rose'])
+
+    with pytest.raises(ValueError):
+        FlowerPredictor(model_path=path, device='cpu', **kwargs)
